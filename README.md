@@ -1,58 +1,75 @@
-# 🌍 VoyageValt
+🌍 **VoyageValt**
 
-**VoyageValt** is an **AI-powered travel planner** that helps users plan trips intelligently based on location, number of days, budget, and preferences. It generates day-wise itineraries including **places to visit, hotels, routes, travel modes, weather insights, and nearby attractions**, with direct Google Maps integration.
+VoyageValt is an AI-powered intelligent travel planner that helps users create personalized trip itineraries based on location, number of days, budget, and preferences.
 
----
+### 🚀 Features
+- 🤖 AI-generated day-wise travel itineraries using Groq LLaMA
+- 🏨 Smart hotel recommendations with live images
+- 🗺️ Multi-mode route planning with Leaflet and OpenStreetMap integration
+- 🚕 Travel options (Walking, Driving, Cycling) with estimated time and cost
+- 📍 Nearby attractions discovery
+- 🔐 Save & load trips using Firebase Firestore & Authentication
 
-## 🚀 Features
-
-- 🤖 **AI-generated travel itinerary**
-  - Day-wise plans based on number of days
-  - Recommended places and attractions
-- 🏨 **Hotel recommendations**
-  - Hotel details with ratings, price range, and location
-- 🗺️ **Route & navigation**
-  - Route options between places
-  - Direct Google Maps redirection
-- 🚕 **Travel modes**
-  - Travel options such as walking, driving, and public transport
-- 🌦️ **Weather information**
-  - Weather details for the selected destination
-- 📍 **Nearby places**
-  - Discover attractions and points of interest around your destination
-- 🔐 **Persistent trip storage**
-  - Save and revisit generated trips
-- ⚡ **Fast & interactive UI**
+### 🛠️ Tech Stack
+**Frontend:** React, Vite, Tailwind CSS, Shadcn UI, Framer Motion  
+**Backend:** Node.js, Express.js, Groq SDK  
+**AI & APIs:** Groq LLaMA-3.1, OpenStreetMap (Nominatim), Leaflet Maps, Wikimedia API  
+**Database & Auth:** Firebase Firestore, Firebase Authentication (Google Login)
 
 ---
 
-## 🛠️ Tech Stack
+### 📌 Project Origin
 
-### Frontend
-- React
-- Vite
-- Tailwind CSS
-- Axios
+This project started as my own idea. While researching, I found an existing open-source implementation. I cloned the repository, fixed critical bugs (especially with map integration), and significantly extended it by adding route planning, multiple travel mode options with estimated times and costs, and live image fetching.
 
-### Backend
-- Node.js
-- Express.js
-
-### AI & APIs
-- Groq LLaMA (AI itinerary generation)
-- Google Places API
-- Google Maps API
-- Google Routes API
-
-### Database
-- Firebase Firestore
+**Original Base Repository**: https://github.com/satendra03/Journey-Jolt
 
 ---
----
 
-## Note
+### 💻 Local Setup
 
-This project extends an initial base implementation and was enhanced with additional backend features such as route planning, weather insights, nearby places, and travel options.
+#### Prerequisites
+- Node.js installed
+- Firebase Project
+- Groq API Key
 
+#### 1. Clone the repository
+```bash
+git clone https://github.com/your-username/voyage-valt.git
+cd voyage-valt
+```
 
+#### 2. Setup Backend
+```bash
+cd backend
+npm install
+```
+Create a `.env` file in the `backend` folder:
+```env
+GROQ_API_KEY=your_groq_api_key
+```
+Start the backend:
+```bash
+node server.js
+```
 
+#### 3. Setup Frontend
+```bash
+# Go back to root directory
+cd ..
+npm install
+```
+Create a `.env` file in the root directory:
+```env
+VITE_FIREBASE_API_KEY=your_key
+VITE_FIREBASE_AUTH_DOMAIN=your_domain
+VITE_FIREBASE_PROJECT_ID=your_id
+VITE_FIREBASE_STORAGE_BUCKET=your_bucket
+VITE_FIREBASE_MESSAGING_SENDER_ID=your_id
+VITE_FIREBASE_APP_ID=your_id
+VITE_BACKEND_URL=http://localhost:5000
+```
+Start the frontend:
+```bash
+npm run dev
+```

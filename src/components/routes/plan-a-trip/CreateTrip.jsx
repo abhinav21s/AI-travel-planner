@@ -1,6 +1,5 @@
 import { Input } from "@/components/ui/input";
 import React, { useContext, useEffect, useState } from "react";
-import Autocomplete from "react-google-autocomplete";
 import {
   PROMPT,
   SelectBudgetOptions,
@@ -19,19 +18,37 @@ import { FcGoogle } from "react-icons/fc";
 import { AiOutlineLoading3Quarters } from "react-icons/ai";
 import { Button } from "@/components/ui/button";
 import toast from "react-hot-toast";
-import { chatSession } from "@/Service/AiModel";
+import { 
+  MapPin, 
+  Calendar, 
+  Wallet, 
+  Users, 
+  PlaneTakeoff, 
+  AlertTriangle,
+  User,
+  Users2,
+  Handshake,
+  Compass
+} from "lucide-react";
 
 import { LogInContext } from "@/Context/LogInContext/Login";
 
 import { db } from "@/Service/Firebase";
 import { doc, setDoc } from "firebase/firestore";
 import { useNavigate } from "react-router-dom";
-import ReactGoogleAutocomplete from "react-google-autocomplete";
-import { Data } from "@react-google-maps/api";
+
+const PersonIcons = {
+  "Solo": User,
+  "Partner": Users,
+  "Family": Users2,
+  "Friends": Handshake,
+};
 
 function CreateTrip({createTripPageRef}) {
-  const [place, setPlace] = useState("");
-  const [formData, setFormData] = useState([]);
+  const [locationQuery, setLocationQuery] = useState("");
+  const [locationResults, setLocationResults] = useState([]);
+  const [isSearchingLocation, setIsSearchingLocation] = useState(false);
+  const [formData, setFormData] = useState({});
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
@@ -51,12 +68,14 @@ function CreateTrip({createTripPageRef}) {
   const SaveUser = async () => {
     const User = JSON.parse(localStorage.getItem("User"));
     const id = User?.email;
-    await setDoc(doc(db, "Users", id), {
-      userName: User?.name,
-      userEmail: User?.email,
-      userPicture: User?.picture,
-      userNickname: User?.nickname,
-    });
+    if (id) {
+      await setDoc(doc(db, "Users", id), {
+        userName: User?.name || "",
+        userEmail: User?.email || "",
+        userPicture: User?.picture || "",
+        userNickname: User?.nickname || "",
+      });
+    }
   };
 
   useEffect(() => {
@@ -65,6 +84,57 @@ function CreateTrip({createTripPageRef}) {
       SaveUser();
     }
   }, [user]);
+
+  useEffect(() => {
+    const query = locationQuery.trim();
+
+    if (query.length < 3) {
+      setLocationResults([]);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(async () => {
+      try {
+        setIsSearchingLocation(true);
+        const params = new URLSearchParams({
+          q: query,
+          format: "json",
+          addressdetails: "1",
+          limit: "5",
+        });
+
+        const response = await fetch(
+          `https://nominatim.openstreetmap.org/search?${params.toString()}`,
+          {
+            signal: controller.signal,
+            headers: {
+              Accept: "application/json",
+            },
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error("Location search failed");
+        }
+
+        const results = await response.json();
+        setLocationResults(results);
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          console.error("Location search error:", error);
+          setLocationResults([]);
+        }
+      } finally {
+        setIsSearchingLocation(false);
+      }
+    }, 350);
+
+    return () => {
+      clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [locationQuery]);
 
   const SaveTrip = async (TripData) => {
     const User = JSON.parse(localStorage.getItem("User"));
@@ -82,29 +152,13 @@ function CreateTrip({createTripPageRef}) {
     localStorage.setItem("Trip", JSON.stringify(TripData));
     localStorage.setItem("UserSelection", JSON.stringify(formData));
 
-  //   const toDownload = {
-  //     userSelection: formData,
-  //     tripData: TripData,
-  //   }
-
-  // const fileData = new Blob([JSON.stringify(toDownload, null, 2)], { type: 'application/json' });
-  // const url = URL.createObjectURL(fileData);
-  // const link = document.createElement('a');
-  // link.href = url;
-  // link.download = `Trip_${id}.json`;
-  // document.body.appendChild(link);
-  // link.click();
-  // document.body.removeChild(link);
-  // URL.revokeObjectURL(url);
-
-
     navigate("/my-trips/" + id);
   };
 
   const generateTrip = async () => {
     if (!isAuthenticated) {
       toast("Sign In to continue", {
-        icon: "⚠️",
+        icon: <AlertTriangle className="text-yellow-500" />,
       });
       return setIsDialogOpen(true);
     }
@@ -129,22 +183,17 @@ function CreateTrip({createTripPageRef}) {
 
     try {
       const toastId = toast.loading("Generating Trip", {
-        icon: "✈️",
+        icon: <PlaneTakeoff className="animate-pulse text-blue-500" />,
       });
 
       setIsLoading(true);
-      /* without backend
-      const result = await chatSession.sendMessage(FINAL_PROMPT);
-      const trip = JSON.parse(result.response.text());
-      SaveTrip(trip)*/
-
-      const response = await fetch("http://localhost:5000/api/generate-trip", {
+      const response = await fetch(`${import.meta.env.VITE_BACKEND_URL || "http://localhost:5000"}/api/generate-trip`, {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
   },
   body: JSON.stringify({
-    prompt: FINAL_PROMPT, // same prompt you were sending to Gemini earlier
+    prompt: FINAL_PROMPT,
   }),
 });
 
@@ -157,13 +206,26 @@ if (!data.result) {
 
 let trip;
 try {
-  trip = JSON.parse(data.result);
+  let jsonString = data.result;
+  // If AI wraps JSON in markdown code blocks, extract it
+  if (jsonString.includes('```json')) {
+    jsonString = jsonString.split('```json')[1].split('```')[0];
+  } else if (jsonString.includes('```')) {
+    jsonString = jsonString.split('```')[1].split('```')[0];
+  }
+  
+  // Clean any leading/trailing whitespace or invisible characters (like BOM)
+  jsonString = jsonString.trim().replace(/^\uFEFF/, '');
+  
+  trip = JSON.parse(jsonString);
 } catch (e) {
   console.error("Invalid JSON from AI:", data.result);
+  setIsLoading(false);
+  toast.dismiss();
+  toast.error("AI returned an invalid response format. Please try again.");
   return;
 }
 
-console.log(trip)
       setIsLoading(false);
       SaveTrip(trip);
 
@@ -178,189 +240,177 @@ console.log(trip)
   };
 
   return (
-    <div ref={createTripPageRef} className="mt-10 text-center">
-      <div className="text">
-        <h2 className="text-3xl md:text-5xl font-bold mb-5 flex items-center justify-center">
-          <span className="hidden md:block">🚀</span>{" "}
-          <span className="bg-gradient-to-b from-primary/90 to-primary/60 bg-clip-text text-transparent">
-            Share Your Travel Preferences{" "}
-          </span>{" "}
-          <span className="hidden md:block">🚀</span>
+    <div ref={createTripPageRef} className="mt-10 px-4 md:px-0 max-w-4xl mx-auto">
+      <div className="text-center space-y-4">
+        <h2 className="text-3xl md:text-5xl font-bold flex items-center justify-center gap-3">
+          <Compass className="h-8 w-8 md:h-12 md:w-12 text-primary" />
+          <span className="bg-gradient-to-r from-primary via-primary/80 to-primary/60 bg-clip-text text-transparent">
+            Share Your Travel Preferences
+          </span>
         </h2>
-        <p className="opacity-90 mx-auto text-center text-md md:text-xl font-medium tracking-tight text-primary/80">
+        <p className="text-muted-foreground text-md md:text-xl max-w-2xl mx-auto">
           Embark on your dream adventure with just a few simple details. <br />
-          <span className="bg-gradient-to-b text-2xl from-blue-400 to-blue-700 bg-clip-text text-center text-transparent">
-            VoyageValt
-          </span>{" "}
-          <br /> will curate a personalized itinerary, crafted to match your
-          unique preferences!
+          <span className="font-bold text-blue-600">VoyageValt</span> will curate a personalized itinerary, crafted to match your unique preferences!
         </p>
       </div>
 
-      <div className="form mt-14 flex flex-col gap-16 md:gap-20 ">
-        <div className="place">
-          <h2 className="font-semibold text-lg md:text-xl mb-3 ">
-            <span className="bg-gradient-to-b from-primary/90 to-primary/60 bg-clip-text text-transparent">
-              Where do you want to Explore?
-            </span>{" "}
-            🏖️
-          </h2>
+      <div className="form mt-16 space-y-12">
+        {/* Destination */}
+        <div className="space-y-4">
+          <label className="flex items-center gap-2 text-lg md:text-xl font-semibold">
+            <MapPin className="text-blue-500" />
+            <span>Where do you want to explore?</span>
+          </label>
+          <div className="relative">
+            <Input
+              className="h-12 text-lg"
+              placeholder="Search a city or place"
+              value={locationQuery}
+              onChange={(event) => {
+                setLocationQuery(event.target.value);
+                handleInputChange("location", event.target.value);
+              }}
+            />
 
-{/* This is working */}
-{/* check which place is working or not */}
-<Autocomplete
-  apiKey={import.meta.env.VITE_GOOGLE_MAP_API_KEY}
-  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 text-center"
-  onPlaceSelected={(place) => {
-    setPlace(place);
-    console.log(place);
-    console.log("selected:", place.name);
-    handleInputChange("location", place.formatted_address);
-  }}
-/>
+            {(locationResults.length > 0 || isSearchingLocation) && (
+              <div className="absolute z-20 mt-2 w-full overflow-hidden rounded-xl border bg-background shadow-2xl">
+                {isSearchingLocation ? (
+                  <div className="flex items-center gap-2 px-4 py-3 text-sm text-muted-foreground">
+                    <AiOutlineLoading3Quarters className="animate-spin" />
+                    Searching locations...
+                  </div>
+                ) : (
+                  locationResults.map((result) => (
+                    <button
+                      key={result.place_id}
+                      type="button"
+                      className="flex items-center gap-3 w-full px-4 py-3 text-left text-sm hover:bg-muted transition-colors border-b last:border-0"
+                      onClick={() => {
+                        setLocationQuery(result.display_name);
+                        setLocationResults([]);
+                        handleInputChange("location", result.display_name);
+                      }}
+                    >
+                      <MapPin className="h-4 w-4 text-muted-foreground" />
+                      <span className="truncate">{result.display_name}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="day">
-          <h2 className="font-semibold text-lg md:text-xl mb-3 ">
-            <span className="bg-gradient-to-b from-primary/90 to-primary/60 bg-clip-text text-transparent">
-              How long is your Trip?
-            </span>{" "}
-            🕜
-          </h2>
+        {/* Duration */}
+        <div className="space-y-4">
+          <label className="flex items-center gap-2 text-lg md:text-xl font-semibold">
+            <Calendar className="text-orange-500" />
+            <span>How long is your trip?</span>
+          </label>
           <Input
-            className="text-center"
-            placeholder="Ex: 2"
+            className="h-12 text-lg"
+            placeholder="Number of days (e.g. 5)"
             type="number"
             min="1"
-            max="5"
-            name="noOfDays"
-            required
-            onChange={(day) => handleInputChange("noOfDays", day.target.value)}
+            max="25"
+            onChange={(e) => handleInputChange("noOfDays", e.target.value)}
           />
         </div>
 
-        <div className="budget">
-          <h2 className="font-semibold text-lg md:text-xl mb-3 ">
-            <span className="bg-gradient-to-b from-primary/90 to-primary/60 bg-clip-text text-transparent">
-              {" "}
-              What is your Budget?
-            </span>{" "}
-            💳
-          </h2>
-          {/* <div className="options grid grid-cols-1 gap-5 md:grid-cols-3"> */}
+        {/* Budget */}
+        <div className="space-y-4">
+          <label className="flex items-center gap-2 text-lg md:text-xl font-semibold">
+            <Wallet className="text-green-500" />
+            <span>What is your budget?</span>
+          </label>
           <Input
-            className="text-center"
-            placeholder="₹ 5000"
+            className="h-12 text-lg"
+            placeholder="Enter budget in ₹ (e.g. 20000)"
             type="number"
             min="1000"
-            max="100000"
-            // name="noOfDays"
-            required
-            onChange={(budget) => handleInputChange("Budget", budget.target.value)}
+            onChange={(e) => handleInputChange("Budget", e.target.value)}
           />
-            {/* {SelectBudgetOptions.map((item) => {
-              return (
-                <div
-                  onClick={(e) => handleInputChange("Budget", item.title)}
-                  key={item.id}
-                  className={`option cursor-pointer transition-all hover:scale-110 p-4 h-32 flex items-center justify-center flex-col border hover:shadow-foreground/10 hover:shadow-md rounded-lg
-                  ${
-                    formData?.Budget == item.title &&
-                    "border border-foreground/80"
-                  }
-                  `}
-                >
-                  <h3 className="font-bold text-[15px] md:font-[18px]">
-                    {item.icon} <span className={`
-                      ${formData?.Budget == item.title ? 
-                      "bg-gradient-to-b from-blue-400 to-blue-700 bg-clip-text text-center text-transparent" :
-                      ""}
-                      `}>{item.title}</span>
-                  </h3>
-                  <p className="bg-gradient-to-b from-primary/90 to-primary/60 bg-clip-text text-transparent">{item.desc}</p>
-                </div>
-              );
-            })} */}
-          {/* </div> */}
         </div>
 
-        <div className="people">
-          <h2 className="font-semibold  text-lg md:text-xl mb-3 ">
-            <span className="bg-gradient-to-b from-primary/90 to-primary/60 bg-clip-text text-transparent">
-              Who are you traveling with?{" "}
-            </span>{" "}
-            🚗
-          </h2>
-          <div className="options grid grid-cols-1 gap-5 md:grid-cols-3">
+        {/* Travelers */}
+        <div className="space-y-4">
+          <label className="flex items-center gap-2 text-lg md:text-xl font-semibold">
+            <Users className="text-purple-500" />
+            <span>Who are you traveling with?</span>
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
             {SelectNoOfPersons.map((item) => {
+              const Icon = PersonIcons[item.title] || Users;
+              const isSelected = formData?.People === item.no;
               return (
-                <div
-                  onClick={(e) => handleInputChange("People", item.no)}
+                <button
                   key={item.id}
-                  className={`option cursor-pointer transition-all hover:scale-110 p-4 h-32 flex items-center justify-center flex-col border rounded-lg hover:shadow-foreground/10 hover:shadow-md
-                    ${formData?.People == item.no && "border border-foreground/80"}
-                  `}
+                  onClick={() => handleInputChange("People", item.no)}
+                  className={`p-4 rounded-xl border-2 transition-all flex flex-col items-center gap-2 text-center hover:shadow-lg ${
+                    isSelected 
+                      ? "border-primary bg-primary/5 ring-1 ring-primary" 
+                      : "border-muted hover:border-primary/50"
+                  }`}
                 >
-                  <h3 className="font-bold text-[15px] md:font-[18px]">
-                    {item.icon} <span className={`
-                      ${formData?.People == item.no ? 
-                      "bg-gradient-to-b from-blue-400 to-blue-700 bg-clip-text text-center text-transparent" :
-                      ""}
-                      `}>{item.title}</span>
-                  </h3>
-                  <p className="bg-gradient-to-b from-primary/90 to-primary/60 bg-clip-text text-transparent">{item.desc}</p>
-                  <p className="bg-gradient-to-b from-primary/90 to-primary/60 bg-clip-text text-transparent">{item.no}</p>
-                </div>
+                  <Icon className={`h-8 w-8 ${isSelected ? "text-primary" : "text-muted-foreground"}`} />
+                  <div>
+                    <h3 className="font-bold text-sm">{item.title}</h3>
+                    <p className="text-xs text-muted-foreground">{item.desc}</p>
+                  </div>
+                </button>
               );
             })}
           </div>
         </div>
       </div>
 
-      <div className="create-trip-btn w-full flex items-center justify-center h-32">
-        <Button disabled={isLoading} onClick={generateTrip}>
+      <div className="mt-16 flex flex-col items-center gap-4">
+        <Button 
+          size="lg"
+          className="h-14 px-10 text-lg font-bold rounded-full shadow-xl transition-all hover:scale-105"
+          disabled={isLoading} 
+          onClick={generateTrip}
+        >
           {isLoading ? (
-            <AiOutlineLoading3Quarters className="h-6 w-6 animate-spin" />
+            <AiOutlineLoading3Quarters className="h-6 w-6 animate-spin mr-2" />
           ) : (
-            "Let's Go 🌏"
+            <PlaneTakeoff className="h-6 w-6 mr-2" />
           )}
+          {isLoading ? "Generating your journey..." : "Create My Trip"}
         </Button>
+        <p className="text-sm text-muted-foreground italic">
+          AI will take a moment to craft your perfect itinerary
+        </p>
       </div>
 
-      <Dialog
-        className="m-4"
-        open={isDialogOpen}
-        onOpenChange={setIsDialogOpen}
-      >
-        <DialogContent>
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold text-center bg-gradient-to-b from-primary/90 to-primary/60 bg-clip-text text-transparent">
-              {user ? "Thank you for LogIn" : "Sign In to Continue"}
+            <DialogTitle className="text-2xl font-bold text-center">
+              {user ? "Welcome Back!" : "Sign In to Continue"}
             </DialogTitle>
-            <DialogDescription>
-              <span className="flex gap-2">
-                <span className="text-center w-full opacity-90 mx-auto tracking-tight text-primary/80">
-                  {user
-                    ? "Logged In Securely to JourneyJolt with Google Authentication"
-                    : "Sign In to JourneyJolt with Google Authentication Securely"}
-                </span>
-              </span>
-              {user ? (
-                ""
-              ) : (
-                <Button
-                  onClick={SignIn}
-                  className="w-full mt-5 flex gap-2 items-center justify-center"
-                >
-                  Sign In with <FcGoogle className="h-5 w-5" />
-                </Button>
-              )}
+            <DialogDescription className="text-center pt-2">
+              {user
+                ? "You are logged in securely with Google."
+                : "Sign in to save your trips and access them from any device."}
             </DialogDescription>
           </DialogHeader>
+          {!user && (
+            <div className="py-6">
+              <Button
+                onClick={SignIn}
+                variant="outline"
+                className="w-full h-12 flex gap-3 items-center justify-center text-lg border-2"
+              >
+                <FcGoogle className="h-6 w-6" />
+                Sign In with Google
+              </Button>
+            </div>
+          )}
           <DialogFooter>
-            <DialogClose className="w-full">
-              <Button variant="outline" className="w-full">
-                Close
+            <DialogClose asChild>
+              <Button variant="ghost" className="w-full">
+                Maybe Later
               </Button>
             </DialogClose>
           </DialogFooter>

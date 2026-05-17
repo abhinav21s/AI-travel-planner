@@ -1,35 +1,21 @@
-import { getCityDetails, PHOTO_URL } from "@/Service/GlobalApi";
 import React, { useEffect, useState } from "react";
+import { getWikimediaImage } from "@/Service/FreeMapApi";
 
 const AlltripsCard = ({ trip }) => {
-  const [cityDets, setCityDets] = useState([]);
-  const [photos, setPhotos] = useState("");
-  const [Url, setUrl] = useState("");
+  const [Url, setUrl] = useState("/images/main_img_placeholder.jpg");
 
   const city = trip?.tripData?.location;
 
   
 
   const getCityInfo = async () => {
-    const data = {
-      textQuery: city,
-    };
-    const result = await getCityDetails(data)
-      .then((res) => {
-        setCityDets(res.data.places[0]);
-        setPhotos(res.data.places[0].photos[0].name);
-      })
-      .catch((err) => console.log(err));
+    const imageUrl = await getWikimediaImage(city);
+    setUrl(imageUrl);
   };
 
   useEffect(() => {
     trip && getCityInfo();
   }, [trip]);
-
-  useEffect(() => {
-    const url = PHOTO_URL.replace("{replace}", photos);
-    setUrl(url);
-  }, [photos]);
 
   return (
     <>
@@ -37,6 +23,9 @@ const AlltripsCard = ({ trip }) => {
         <div className="img relative h-full rounded-lg overflow-hidden duration-500 group">
           <img
             src={Url || "/logo.png"}
+            onError={(event) => {
+              event.currentTarget.src = "/images/main_img_placeholder.jpg";
+            }}
             className="h-56 w-full object-cover group-hover:scale-110 duration-500 transition-all"
             alt={Url || "/logo.png"}
           />

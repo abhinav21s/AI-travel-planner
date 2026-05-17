@@ -13,31 +13,9 @@ import {
 import { LogInIcon, LogOutIcon, Plane, Plus, User } from "lucide-react";
 import { Link } from "react-router-dom";
 import ThemeToggle from "../constants/ThemeToggle.jsx";
-import { useGoogleLogin } from "@react-oauth/google";
-import axios from "axios";
 
 function Header({ headerRef }) {
-  const { user, isAuthenticated, saveUser, logoutUser } = useContext(LogInContext);
-
-  // Google login handler
-  const googleLogin = useGoogleLogin({
-    onSuccess: async (tokenInfo) => {
-      const resp = await axios.get(
-        `https://www.googleapis.com/oauth2/v1/userinfo?access_token=${tokenInfo.access_token}`,
-        {
-          headers: {
-            Authorization: `Bearer ${tokenInfo.access_token}`,
-            Accept: "application/json",
-          },
-        }
-      );
-
-      saveUser(resp.data);
-    },
-    onError: (err) => {
-      console.error("Google Login Failed:", err);
-    },
-  });
+  const { user, isAuthenticated, logoutUser, loginWithPopup } = useContext(LogInContext);
 
   return (
     <div
@@ -108,7 +86,7 @@ function Header({ headerRef }) {
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
-          <Button onClick={() => googleLogin()}>
+          <Button onClick={() => loginWithPopup()}>
             Sign In{" "}
             <DropdownMenuShortcut>
               <LogInIcon className="h-4" />

@@ -1,5 +1,4 @@
-import React, { useContext, useEffect, useState } from "react";
-import { useMediaQuery } from "react-responsive";
+import React, { useContext, useEffect, useState, useRef } from "react";
 import {
   Card,
   CardContent,
@@ -9,85 +8,87 @@ import {
 } from "@/components/ui/card";
 
 import { Link } from "react-router-dom";
-import { Button } from "@/components/ui/button";
 import { LogInContext } from "@/Context/LogInContext/Login";
-import { getPlaceDetails, PHOTO_URL } from "@/Service/GlobalApi";
 import { useCache } from "@/Context/Cache/CacheContext";
+import { getPlaceCoordinates, getWikimediaImage } from "@/Service/FreeMapApi";
+import MapRouteView from "./MapRouteView";
+import { Clock, IndianRupee, MapPin, Star } from "lucide-react";
 
-function PlaceCards({ place }) {
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+
+function PlaceCards({ place, startPoint }) {
   const { trip } = useContext(LogInContext);
-  const itinerary = trip?.tripData?.itinerary;
   const city = trip?.tripData?.location;
 
-  const [placeDets, setPlaceDets] = useState([]);
-  const [photos, setPhotos] = useState("");
-  const [Url, setUrl] = useState("");
-  const [address, setAddress] = useState("");
-  const [location, setLocation] = useState("");
-
-  const [rating, setRating] = useState(0);
-  const [latitude, setLatitude] = useState(0);
-  const [longitude, setLongitude] = useState(0);
-  const [placeId, setPlaceId] = useState("");
+  const [Url, setUrl] = useState(place?.image_url || "/images/main_img_placeholder.jpg");
+  const [address, setAddress] = useState(place?.address || "");
+  const [rating, setRating] = useState(place?.rating || "N/A");
+  const [latitude, setLatitude] = useState(place?.geo_location?.latitude || 0);
+  const [longitude, setLongitude] = useState(place?.geo_location?.longitude || 0);
 
   const [currentPlace, setCurrentPlace] = useState(null);
+  const fetchedRef = useRef(false);
 
   const { setSelectedPlace } = useCache();
 
   const getPlaceInfo = async () => {
-    const data = {
-      textQuery: place.name + city,
-    };
+    if (!place?.name || !city || fetchedRef.current) return;
 
     try {
-      const result = await getPlaceDetails(data);
-      const place = result?.data?.places[0];
+      // If coordinates are missing, resolve them
+      let coords = { lat: place?.geo_location?.latitude || 0, lng: place?.geo_location?.longitude || 0, address: place.address || "" };
+      if (coords.lat === 0 || coords.lng === 0) {
+        const resolved = await getPlaceCoordinates(place.name, city);
+        if (resolved) {
+          coords = resolved;
+          setLatitude(resolved.lat);
+          setLongitude(resolved.lng);
+          if (!address) setAddress(resolved.address);
+        }
+      } else {
+        setLatitude(coords.lat);
+        setLongitude(coords.lng);
+      }
+
+      // If image is missing or placeholder, resolve it
+      let imageUrl = place?.image_url;
+      if (!imageUrl || imageUrl.includes("placeholder") || imageUrl.includes("logo")) {
+        const wikimediaImage = await getWikimediaImage(`${place.name} ${city || ""}`);
+        if (wikimediaImage) {
+          imageUrl = wikimediaImage;
+          setUrl(imageUrl);
+        }
+      }
+
       let info = {
-        id: place.id,
-        lat: place.location.latitude,
-        lng: place.location.longitude,
-        name: place.displayName.text,
+        id: place.name,
+        lat: coords.lat,
+        lng: coords.lng,
+        name: place.name,
         city: city,
-        address: place.formattedAddress,
-        rating: place.rating,
-        location: place.googleMapsUri,
-        photos: place.photos?.[0]?.name || null,
+        address: coords.address || place.address,
+        rating: place.rating || "N/A",
+        image_url: imageUrl,
       };
 
-      setPlaceDets(place);
-      setPhotos(info.photos);
-      setAddress(info.address);
-      setLocation(info.location);
-      setRating(info.rating);
-      setLatitude(info.lat);
-      setLongitude(info.lng);
-      setPlaceId(info.id);
-
       setCurrentPlace(info);
-      // console.log("Current Place:", info)
+      fetchedRef.current = true;
     } catch (err) {
       console.log("Error fetching place details:", err);
     }
   };
 
+
   useEffect(() => {
     if (trip && place) getPlaceInfo();
-  }, [trip, place]);
-
-  useEffect(() => {
-    const url = PHOTO_URL.replace("{replace}", photos);
-    setUrl(url);
-  }, [photos]);
-
-  const containerStyle = {
-    width: "100%",
-    height: "400px",
-  };
-
-  const mapCenter = {
-    lat: latitude || 0,
-    lng: longitude || 0,
-  };
+  }, [trip, place, city]);
 
   const handleSelectPlace = () => {
     let combinedHotel = { ...place, ...currentPlace };
@@ -95,47 +96,62 @@ function PlaceCards({ place }) {
   };
 
   return (
-    <Link
-      to={`/details-for-place/${latitude}/${longitude}`}
-      onClick={handleSelectPlace}
-    >
-      <Card className="border-foreground/20 p-1 h-full flex flex-col gap-3 hover:scale-105 duration-300">
-        <div className="img h-full rounded-lg">
+    <Card className="border-foreground/10 p-2 h-full flex flex-col gap-2 hover:shadow-lg transition-all duration-300 bg-background/50 backdrop-blur-sm">
+      <Link
+        to={`/details-for-place/${latitude || 0}/${longitude || 0}`}
+        onClick={handleSelectPlace}
+        className="block group flex-1"
+      >
+        <div className="img h-56 rounded-lg overflow-hidden relative">
           <img
             src={Url || "/logo.png"}
-            // src={place.image_url}
-            className="h-80 w-full object-cover"
-            alt=""
+            onError={(event) => {
+              event.currentTarget.src = "/images/main_img_placeholder.jpg";
+            }}
+            className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
+            alt={place.name}
           />
+          {rating !== "N/A" && (
+            <div className="absolute top-2 right-2 bg-background/90 backdrop-blur-sm px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 shadow-sm">
+              <Star className="h-3 w-3 text-yellow-500 fill-yellow-500" />
+              {rating}
+            </div>
+          )}
         </div>
-        <div className="text-content w-full flex items-center gap-3 justify-between flex-col h-full">
-          <CardHeader className="w-full">
-            <CardTitle className="opacity-90 w-full text-center text-xl font-black text-primary/80 md:text-3xl">
+        <div className="text-content space-y-1 mt-2 px-1">
+          <CardHeader className="p-0">
+            <CardTitle className="text-lg font-bold line-clamp-1 group-hover:text-primary transition-colors">
               {place.name}
             </CardTitle>
-            <CardDescription className="line-clamp-2 tracking-wide opacity-90 w-full text-center text-sm text-primary/80 md:text-md">
-              {place.details}
+            <CardDescription className="line-clamp-2 text-xs text-muted-foreground italic">
+              {place.details || place.description}
             </CardDescription>
           </CardHeader>
-          <CardContent className="w-full">
-            <div className="places-details">
-              <span className="font-medium text-primary/80 opacity-90 text-sm md:text-base tracking-wide">
-                🕒 Timings: {place.timings}{" "}
-              </span>
-              <br />
-              <span className="font-medium text-primary/80 opacity-90 text-sm md:text-base tracking-wide">
-                💵 Price:
-                {place.pricing}{" "}
-              </span>{" "}
-              <br />
-              <span className="font-medium text-primary/80 opacity-90 text-sm md:text-base tracking-wide line-clamp-1">
-                📍 Location: {address ? address : place.address}
-              </span>
+          <CardContent className="p-0 pt-1 space-y-1">
+            <div className="flex items-center gap-2 text-[11px] text-primary/70">
+              <Clock className="h-3.5 w-3.5 text-blue-500" />
+              <span>{place.timings || "Timing not listed"}</span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-primary/70">
+              <IndianRupee className="h-3.5 w-3.5 text-green-600" />
+              <span className="font-medium">{place.pricing || "Price not listed"}</span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-primary/70">
+              <MapPin className="h-3.5 w-3.5 text-red-500 shrink-0" />
+              <span className="line-clamp-1">{address ? address : place.address}</span>
             </div>
           </CardContent>
         </div>
-      </Card>
-    </Link>
+      </Link>
+
+      <div className="mt-auto px-1 pb-1">
+        <MapRouteView 
+          destination={{ latitude, longitude }} 
+          destinationName={place.name} 
+          startPoint={startPoint}
+        />
+      </div>
+    </Card>
   );
 }
 
